@@ -1,0 +1,95 @@
+#include <Servo.h>
+
+Servo hemaprepServo;  
+
+// --- Definição dos Pinos ---
+const int pinoServo = 9;       
+const int pinoBotao = 2;       
+const int pinoPotDelay = A0;   // Potenciômetro de Tempo de Pausa (Absorção)
+const int pinoPotVeloc = A1;   // Potenciômetro de Velocidade de Volta
+
+// --- Configuração dos Limites (MG995) ---
+// 30 graus (~850us) a 120 graus (~1780us)
+// Deslocamento total = 90 graus = 1,57 radianos
+const int pulsoInicial = 850;  
+const int pulsoFinal = 1780;   
+
+// Variáveis
+int leituraDelay = 0;     
+int tempoEspera = 0;      
+int leituraVeloc = 0;
+unsigned long delayEntrePassos = 0; // "unsigned long" para tempos maiores
+
+void setup() {
+  hemaprepServo.attach(pinoServo);
+  pinMode(pinoBotao, INPUT_PULLUP);
+  
+  // Posição inicial
+  hemaprepServo.writeMicroseconds(pulsoInicial);
+  
+  Serial.begin(9600);
+  Serial.println("--- Hemaprep Calibrado (0.14 a 0.79 rad/s) ---");
+}
+
+void loop() {
+  if (digitalRead(pinoBotao) == LOW) {
+    delay(50); 
+    
+    Serial.println("\n[1/3] Ciclo Iniciado!");
+
+    // ============================================================
+    // ETAPA 1: IDA RÁPIDA (Soft Start para não travar fonte)
+    // ============================================================
+    // Incremento de 10 em 10 para suavizar o pico de corrente na ida
+    for (int p = pulsoInicial; p <= pulsoFinal; p += 10) {
+      hemaprepServo.writeMicroseconds(p);
+      delayMicroseconds(600); 
+    }
+    Serial.println(">> Contato realizado.");
+    
+    // ============================================================
+    // ETAPA 2: DELAY (TEMPO DE PAUSA 0.5s a 1.8s)
+    // ============================================================
+    leituraDelay = analogRead(pinoPotDelay);
+    
+    // Mapeamento atualizado conforme solicitado:
+    // 0 (Pot Mínimo) -> 500 ms (0,5 segundos)
+    // 1023 (Pot Máximo) -> 1800 ms (1,8 segundos)
+    tempoEspera = map(leituraDelay, 0, 1023, 500, 1800); 
+    
+    Serial.print(">> Pausa de Absorção (ms): ");
+    Serial.println(tempoEspera);
+    
+    delay(tempoEspera); 
+
+    // ============================================================
+    // ETAPA 3: VOLTA CONTROLADA (0.14 rad/s a 0.79 rad/s)
+    // ============================================================
+    Serial.println(">> Iniciando esfregaço controlado...");
+    
+    leituraVeloc = analogRead(pinoPotVeloc);
+    
+    // CÁLCULO DA VELOCIDADE:
+    // Passo do motor definido abaixo é de 4 microsegundos.
+    // Total de passos para 90 graus = 232 passos.
+    
+    // Para 0.79 rad/s (Rápido): Delay ~8500 us
+    // Para 0.14 rad/s (Lento): Delay ~48000 us
+    
+    // Nota: Inverti a ordem no map (48000, 8500) para que girar o 
+    // potenciômetro para a direita AUMENTE a velocidade (diminua o delay).
+    delayEntrePassos = map(leituraVeloc, 0, 1023, 48000, 8500);
+    
+    int passoMotor = 4; // Passo de 4us para vencer a zona morta do MG995
+    
+    for (int pulso = pulsoFinal; pulso >= pulsoInicial; pulso -= passoMotor) {
+      hemaprepServo.writeMicroseconds(pulso);
+      delayMicroseconds(delayEntrePassos); 
+    }
+    
+    Serial.println("[3/3] Ciclo Finalizado.");
+    
+    while(digitalRead(pinoBotao) == LOW); 
+    delay(200); 
+  }
+}
